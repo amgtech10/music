@@ -1,12 +1,29 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Tabs } from "expo-router";
+import { router, Tabs } from "expo-router";
+import type { Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassCard } from "@/components/GlassCard";
 import { MiniPlayer } from "@/components/MiniPlayer";
 import { COLORS } from "@/constants/theme";
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+
+type TabRoute = { key: string; name: string };
+
+type FloatingTabBarProps = {
+  state?: {
+    index: number;
+    routes: TabRoute[];
+  };
+  navigation?: {
+    navigate?: (routeName: string) => void;
+    emit?: (event: {
+      type: "tabPress";
+      target: string;
+      canPreventDefault: boolean;
+    }) => { defaultPrevented?: boolean } | undefined;
+  };
+};
 
 const TAB_CONFIG: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
   index: { label: "Discover", icon: "compass" },
@@ -16,8 +33,18 @@ const TAB_CONFIG: Record<string, { label: string; icon: keyof typeof Ionicons.gl
   settings: { label: "Settings", icon: "settings" },
 };
 
-function FloatingGlassTabBar({ state, navigation }: BottomTabBarProps) {
+const FALLBACK_ROUTES: TabRoute[] = [
+  { key: "index", name: "index" },
+  { key: "favorites", name: "favorites" },
+  { key: "downloads", name: "downloads" },
+  { key: "playlists", name: "playlists" },
+  { key: "settings", name: "settings" },
+];
+
+function FloatingGlassTabBar({ state, navigation }: FloatingTabBarProps) {
   const insets = useSafeAreaInsets();
+  const routes = state?.routes ?? FALLBACK_ROUTES;
+  const activeIndex = state?.index ?? 0;
 
   return (
     <View
@@ -30,22 +57,35 @@ function FloatingGlassTabBar({ state, navigation }: BottomTabBarProps) {
       <MiniPlayer />
       <GlassCard intensity={85} variant="elevated" style={styles.tabBarCard}>
         <View style={styles.tabRow}>
-          {state.routes.map((route, index) => {
-            const focused = state.index === index;
+          {routes.map((route: TabRoute, index: number) => {
+            const focused = activeIndex === index;
             const cfg = TAB_CONFIG[route.name] ?? {
               label: route.name,
               icon: "ellipse",
             };
 
             const onPress = () => {
-              const event = navigation.emit({
+              const event = navigation?.emit?.({
                 type: "tabPress",
                 target: route.key,
                 canPreventDefault: true,
               });
-              if (!focused && !event.defaultPrevented) {
-                navigation.navigate(route.name);
+
+              if (focused || event?.defaultPrevented) {
+                return;
               }
+
+              if (typeof navigation?.navigate === "function") {
+                navigation.navigate(route.name);
+                return;
+              }
+
+              const href =
+                route.name === "index"
+                  ? "/(tabs)"
+                  : `/(tabs)/${route.name}`;
+
+              router.navigate(href as Href);
             };
 
             return (
@@ -82,7 +122,9 @@ function FloatingGlassTabBar({ state, navigation }: BottomTabBarProps) {
 export default function TabsLayout() {
   return (
     <Tabs
-      tabBar={(props) => <FloatingGlassTabBar {...props} />}
+      tabBar={(props) => (
+        <FloatingGlassTabBar {...(props as unknown as FloatingTabBarProps)} />
+      )}
       screenOptions={{ headerShown: false }}
     >
       <Tabs.Screen name="index" />
