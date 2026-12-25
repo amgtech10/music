@@ -1,43 +1,78 @@
-import React from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+
+import React, { useRef } from "react";
+import {
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import YoutubePlayer, {
+  YoutubeIframeRef,
+} from "react-native-youtube-iframe";
 import { COLORS, GLASS } from "@/constants/theme";
 
 interface YouTubeEmbedPlayerProps {
   videoId: string | null;
+  playing?: boolean;
+  onStateChange?: (state: string) => void;
+  onReady?: () => void;
 }
 
-export function YouTubeEmbedPlayer({ videoId }: YouTubeEmbedPlayerProps) {
+export function YouTubeEmbedPlayer({
+  videoId,
+  playing = false,
+  onStateChange,
+  onReady,
+}: YouTubeEmbedPlayerProps) {
+  const playerRef = useRef<YoutubeIframeRef>(null);
+
   if (!videoId) {
-    return React.createElement(
-      View,
-      { style: styles.placeholder },
-      React.createElement(Text, { style: styles.placeholderText }, "Select a YouTube track to embed")
+    return (
+      <View style={styles.placeholder}>
+        <Text style={styles.placeholderText}>
+          Select a YouTube track to play
+        </Text>
+      </View>
     );
   }
 
   if (Platform.OS === "web") {
-    return React.createElement(
-      View,
-      { style: styles.frame },
-      React.createElement("iframe", {
-        src: `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`,
-        title: "YouTube player",
-        allow: "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
-        allowFullScreen: true,
-        style: { width: "100%", height: "100%", border: 0 },
-      })
+    return (
+      <View style={styles.frame}>
+        {React.createElement("iframe", {
+          key: videoId,
+          src: `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1`,
+          title: "YouTube player",
+          allow:
+            "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+          allowFullScreen: true,
+          style: {
+            width: "100%",
+            height: "100%",
+            border: 0,
+          },
+        })}
+      </View>
     );
   }
 
-  // Native fallback: plug in react-native-webview or react-native-youtube-iframe here
-  return React.createElement(
-    View,
-    { style: styles.placeholder },
-    React.createElement(
-      Text,
-      { style: styles.placeholderText },
-      `Native YouTube WebView player goes here (videoId: ${videoId})`
-    )
+  return (
+    <View style={styles.frame}>
+      <YoutubePlayer
+        ref={playerRef}
+        height={220}
+        width="100%"
+        videoId={videoId}
+        play={playing}
+        onChangeState={onStateChange}
+        onReady={onReady}
+        initialPlayerParams={{
+          controls: true,
+          modestbranding: true,
+          rel: false,
+        }}
+      />
+    </View>
   );
 }
 
@@ -49,6 +84,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderWidth: 1,
     borderColor: COLORS.glassBorder,
+    backgroundColor: "#000",
   },
   placeholder: {
     width: "100%",

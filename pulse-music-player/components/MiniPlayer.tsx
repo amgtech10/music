@@ -15,11 +15,20 @@ export function MiniPlayer() {
   const durationSec = useMusicStore((s) => s.durationSec);
   const togglePlayPause = useMusicStore((s) => s.togglePlayPause);
   const skipNext = useMusicStore((s) => s.skipNext);
+  const playbackSource = useMusicStore((s) => s.playbackSource);
+  const youtubeTrack = useMusicStore((s) => s.youtubeTrack);
 
   const track = tracks.find((t) => t.id === currentTrackId) ?? tracks[0];
-  if (!track) return null;
+  const isYouTube = playbackSource === "youtube";
+
+  const title = isYouTube ? youtubeTrack?.title : track?.title;
+  const artist = isYouTube ? youtubeTrack?.channelTitle : track?.artist;
+  const artwork = isYouTube ? youtubeTrack?.thumbnail : track?.artwork;
+
+  if (!title) return null;
 
   const progress = durationSec > 0 ? Math.min(1, positionSec / durationSec) : 0;
+
 
   return (
     <GlassCard variant="elevated" style={styles.wrapper}>
@@ -27,20 +36,33 @@ export function MiniPlayer() {
         onPress={() => router.push("/now-playing")}
         style={styles.row}
       >
-        <Image source={{ uri: track.artwork }} style={styles.artwork} />
+        <Image
+          source={{ uri: artwork }}
+          style={styles.artwork}
+        />
+
         <View style={styles.info}>
           <Text numberOfLines={1} style={styles.title}>
-            {track.title}
+            {title}
           </Text>
           <Text numberOfLines={1} style={styles.artist}>
-            {track.artist}
+            {artist}
           </Text>
         </View>
+
         <Pressable
+          
           onPress={(e) => {
-            e.stopPropagation();
-            togglePlayPause();
-          }}
+  e.stopPropagation();
+
+  if (isYouTube) {
+    router.push("/now-playing");
+    return;
+  }
+
+  togglePlayPause();
+}}
+
           style={[styles.playBtn, { backgroundColor: COLORS.accent }]}
           accessibilityLabel={isPlaying ? "Pause" : "Play"}
         >

@@ -10,17 +10,22 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import Animated, {
+  FadeInDown,
+  FadeOutDown,
+  ZoomIn,
+  ZoomOut,
+} from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GlassBackground } from "@/components/GlassBackground";
-import { GlassCard } from "@/components/GlassCard";
-import { Waveform } from "@/components/Waveform";
 import { COLORS } from "@/constants/theme";
 import { formatTime } from "@/data/tracks";
 import { useMusicStore } from "@/store/useMusicStore";
+import { Waveform } from "@/components/WaveForm";
 
 export default function NowPlayingScreen() {
   const router = useRouter();
@@ -28,7 +33,9 @@ export default function NowPlayingScreen() {
   const { width, height } = useWindowDimensions();
 
   const [queueOpen, setQueueOpen] = useState(false);
+  const [failedArtwork, setFailedArtwork] = useState<string | null>(null);
 
+  // MUSIC STORE
   const tracks = useMusicStore((s) => s.tracks);
   const queue = useMusicStore((s) => s.queue);
   const currentTrackId = useMusicStore((s) => s.currentTrackId);
@@ -39,6 +46,7 @@ export default function NowPlayingScreen() {
   const repeatMode = useMusicStore((s) => s.repeatMode);
   const favorites = useMusicStore((s) => s.favorites);
 
+  // ACTIONS
   const playTrack = useMusicStore((s) => s.playTrack);
   const togglePlayPause = useMusicStore((s) => s.togglePlayPause);
   const seekTo = useMusicStore((s) => s.seekTo);
@@ -58,7 +66,27 @@ export default function NowPlayingScreen() {
       ? Math.min(1, Math.max(0, positionSec / durationSec))
       : 0;
 
-  const artworkSize = Math.min(width - 64, height * 0.39, 350);
+  const artworkSize = Math.max(
+    190,
+    Math.min(width - 64, height * 0.39, 350)
+  );
+
+  const artworkUri =
+    typeof track?.artwork === "string" ? track.artwork.trim() : "";
+
+  const artworkAvailable =
+    Boolean(artworkUri) && failedArtwork !== artworkUri;
+
+  // SAFE NAVIGATION
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
+
+  const isFav = track ? favorites.includes(track.id) : false;
 
   if (!track) {
     return (
@@ -72,15 +100,8 @@ export default function NowPlayingScreen() {
             },
           ]}
         >
-          <Pressable
-            onPress={() => router.back()}
-            style={styles.iconCircle}
-          >
-            <Ionicons
-              name="arrow-back"
-              size={21}
-              color={COLORS.icon}
-            />
+          <Pressable onPress={handleBack} style={styles.iconCircle}>
+            <Ionicons name="arrow-back" size={21} color={COLORS.icon} />
           </Pressable>
 
           <View style={styles.emptyContent}>
@@ -93,20 +114,14 @@ export default function NowPlayingScreen() {
             </View>
 
             <Text style={styles.emptyTitle}>Nothing playing yet</Text>
+
             <Text style={styles.emptyDescription}>
               Choose a song from your library and let the music take over.
             </Text>
 
-            <Pressable
-              onPress={() => router.back()}
-              style={styles.browseButton}
-            >
+            <Pressable onPress={handleBack} style={styles.browseButton}>
               <Text style={styles.browseButtonText}>Explore music</Text>
-              <Ionicons
-                name="arrow-forward"
-                size={17}
-                color="#FFFFFF"
-              />
+              <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
             </Pressable>
           </View>
         </View>
@@ -114,7 +129,7 @@ export default function NowPlayingScreen() {
     );
   }
 
-  const isFav = favorites.includes(track.id);
+  const upcomingTracks = queue.filter((id) => id !== track.id);
 
   return (
     <GlassBackground>
@@ -130,15 +145,11 @@ export default function NowPlayingScreen() {
         {/* HEADER */}
         <View style={styles.topBar}>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleBack}
             style={styles.iconCircle}
             accessibilityLabel="Go back"
           >
-            <Ionicons
-              name="chevron-down"
-              size={23}
-              color={COLORS.icon}
-            />
+            <Ionicons name="chevron-down" size={23} color={COLORS.icon} />
           </Pressable>
 
           <View style={styles.headerCenter}>
@@ -151,15 +162,11 @@ export default function NowPlayingScreen() {
             style={styles.iconCircle}
             accessibilityLabel="Open queue"
           >
-            <Ionicons
-              name="list-outline"
-              size={21}
-              color={COLORS.icon}
-            />
+            <Ionicons name="list-outline" size={21} color={COLORS.icon} />
           </Pressable>
         </View>
 
-        {/* ARTWORK */}
+        {/* ALBUM ART */}
         <View style={styles.artStage}>
           <View
             style={[
@@ -188,9 +195,10 @@ export default function NowPlayingScreen() {
             ]}
           />
 
-          <GlassCard
-            intensity={85}
-            variant="elevated"
+          <Animated.View
+            key={`art-${track.id}`}
+            entering={ZoomIn.duration(420).springify().damping(18)}
+            exiting={ZoomOut.duration(180)}
             style={[
               styles.artCard,
               {
@@ -199,25 +207,43 @@ export default function NowPlayingScreen() {
               },
             ]}
           >
-            <Image
-              source={{ uri: track.artwork }}
-              style={styles.artwork}
-              resizeMode="cover"
-            />
+            {artworkAvailable ? (
+              <Image
+                key={artworkUri}
+                source={{ uri: artworkUri }}
+                style={styles.artwork}
+                resizeMode="cover"
+                onError={() => setFailedArtwork(artworkUri)}
+              />
+            ) : (
+              <View style={styles.artworkFallback}>
+                <Ionicons
+                  name="musical-notes"
+                  size={64}
+                  color={COLORS.accent}
+                />
+                <Text style={styles.artworkFallbackTitle}>
+                  {track.title}
+                </Text>
+              </View>
+            )}
 
             <LinearGradient
-              colors={[
-                "transparent",
-                "rgba(0,0,0,0.12)",
-              ]}
+              pointerEvents="none"
+              colors={["transparent", "rgba(0,0,0,0.16)"]}
               style={styles.artworkShade}
             />
-          </GlassCard>
+          </Animated.View>
         </View>
 
-        {/* TRACK DETAILS */}
+        {/* TRACK INFORMATION */}
         <View style={styles.metaBlock}>
-          <View style={styles.trackInfo}>
+          <Animated.View
+            key={`meta-${track.id}`}
+            entering={FadeInDown.duration(380).springify().damping(18)}
+            exiting={FadeOutDown.duration(140)}
+            style={styles.trackInfo}
+          >
             <Text numberOfLines={1} style={styles.title}>
               {track.title}
             </Text>
@@ -229,7 +255,7 @@ export default function NowPlayingScreen() {
             <Text numberOfLines={1} style={styles.album}>
               {track.album}
             </Text>
-          </View>
+          </Animated.View>
 
           <Pressable
             onPress={() => toggleFavorite(track.id)}
@@ -253,6 +279,7 @@ export default function NowPlayingScreen() {
             bars={track.waveform}
             progress={progress}
             height={56}
+            isPlaying={isPlaying}
             onSeek={(ratio) =>
               seekTo(ratio * (durationSec || track.durationSec))
             }
@@ -290,7 +317,6 @@ export default function NowPlayingScreen() {
               size={23}
               color={shuffle ? COLORS.accent : COLORS.iconMuted}
             />
-
             {shuffle && <View style={styles.activeDot} />}
           </Pressable>
 
@@ -345,9 +371,7 @@ export default function NowPlayingScreen() {
               name={repeatMode === "one" ? "repeat-outline" : "repeat"}
               size={23}
               color={
-                repeatMode !== "off"
-                  ? COLORS.accent
-                  : COLORS.iconMuted
+                repeatMode !== "off" ? COLORS.accent : COLORS.iconMuted
               }
             />
 
@@ -359,29 +383,28 @@ export default function NowPlayingScreen() {
           </Pressable>
         </View>
 
-        {/* BOTTOM QUEUE BAR */}
+        {/* UP NEXT BAR */}
         <Pressable
           onPress={() => setQueueOpen(true)}
           style={styles.queueTrigger}
         >
           <View style={styles.queueTriggerLeft}>
-            <Ionicons
-              name="list"
-              size={17}
-              color={COLORS.accent}
-            />
+            <Ionicons name="list" size={17} color={COLORS.accent} />
             <Text style={styles.queueLabel}>UP NEXT</Text>
           </View>
 
-          <Text style={styles.queueCount}>
-            {queue.length} songs
-          </Text>
+          {/* RIGHT SIDE: COUNT + CHEVRON */}
+          <View style={styles.queueTriggerRight}>
+            <Text style={styles.queueCount}>
+              {queue.length} songs
+            </Text>
 
-          <Ionicons
-            name="chevron-up"
-            size={18}
-            color={COLORS.iconMuted}
-          />
+            <Ionicons
+              name="chevron-up"
+              size={18}
+              color={COLORS.iconMuted}
+            />
+          </View>
         </Pressable>
       </View>
 
@@ -390,6 +413,7 @@ export default function NowPlayingScreen() {
         visible={queueOpen}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setQueueOpen(false)}
       >
         <View style={styles.queueBackdrop}>
@@ -398,49 +422,68 @@ export default function NowPlayingScreen() {
             onPress={() => setQueueOpen(false)}
           />
 
-          <GlassCard
-            intensity={95}
-            variant="elevated"
+          <View
             style={[
               styles.queueSheet,
               {
-                paddingBottom: Math.max(insets.bottom, 22),
+                paddingBottom: Math.max(insets.bottom, 24),
+                maxHeight: height * 0.82,
               },
             ]}
           >
+            {/* HANDLE */}
             <View style={styles.sheetHandle} />
 
+            {/* QUEUE HEADER */}
             <View style={styles.queueHeader}>
-              <View>
-                <Text style={styles.queueEyebrow}>YOUR LISTENING SESSION</Text>
+              <View style={styles.queueHeaderText}>
+                <Text style={styles.queueEyebrow}>
+                  YOUR LISTENING SESSION
+                </Text>
                 <Text style={styles.queueTitle}>Up Next</Text>
               </View>
 
               <Pressable
                 onPress={() => setQueueOpen(false)}
                 style={styles.queueClose}
+                accessibilityLabel="Close queue"
               >
-                <Ionicons
-                  name="close"
-                  size={21}
-                  color={COLORS.icon}
-                />
+                <Ionicons name="close" size={24} color={COLORS.icon} />
               </Pressable>
             </View>
 
+            {/* CURRENTLY PLAYING */}
             <View style={styles.nowPlayingQueue}>
-              <Image
-                source={{ uri: track.artwork }}
-                style={styles.queueCurrentArtwork}
-              />
+              {artworkAvailable ? (
+                <Image
+                  source={{ uri: artworkUri }}
+                  style={styles.queueCurrentArtwork}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.queueCurrentArtwork,
+                    styles.queueArtworkFallback,
+                  ]}
+                >
+                  <Ionicons
+                    name="musical-notes"
+                    size={23}
+                    color={COLORS.accent}
+                  />
+                </View>
+              )}
 
-              <View style={{ flex: 1 }}>
+              <View style={styles.nowPlayingMeta}>
                 <Text style={styles.nowPlayingEyebrow}>
                   CURRENTLY PLAYING
                 </Text>
+
                 <Text numberOfLines={1} style={styles.nowPlayingTitle}>
                   {track.title}
                 </Text>
+
                 <Text numberOfLines={1} style={styles.nowPlayingArtist}>
                   {track.artist}
                 </Text>
@@ -448,45 +491,55 @@ export default function NowPlayingScreen() {
 
               <Ionicons
                 name="stats-chart"
-                size={18}
+                size={19}
                 color={COLORS.accent}
               />
             </View>
 
             <View style={styles.queueDivider} />
 
+            {/* UPCOMING HEADER */}
             <View style={styles.upNextHeader}>
               <Text style={styles.upNextTitle}>Coming up</Text>
+
               <Text style={styles.upNextCount}>
-                {queue.length} TRACKS
+                {upcomingTracks.length} TRACKS
               </Text>
             </View>
 
+            {/* UPCOMING TRACKS */}
             <ScrollView
               showsVerticalScrollIndicator={false}
               style={styles.queueScroll}
+              contentContainerStyle={[
+                styles.queueScrollContent,
+                upcomingTracks.length === 0 && styles.emptyScrollContent,
+              ]}
             >
-              {queue.length === 0 ? (
+              {upcomingTracks.length === 0 ? (
                 <View style={styles.emptyQueue}>
-                  <Ionicons
-                    name="musical-notes-outline"
-                    size={32}
-                    color={COLORS.textMuted}
-                  />
+                  <View style={styles.emptyQueueIcon}>
+                    <Ionicons
+                      name="musical-notes-outline"
+                      size={35}
+                      color={COLORS.textMuted}
+                    />
+                  </View>
+
                   <Text style={styles.emptyQueueTitle}>
-                    Your queue is empty
+                    No more songs
                   </Text>
+
                   <Text style={styles.emptyQueueDescription}>
                     Add more music to keep the vibe going.
                   </Text>
                 </View>
               ) : (
                 queue.map((id, index) => {
+                  if (id === track.id) return null;
+
                   const item = tracks.find((t) => t.id === id);
-
                   if (!item) return null;
-
-                  const active = item.id === track.id;
 
                   return (
                     <Pressable
@@ -495,45 +548,26 @@ export default function NowPlayingScreen() {
                         playTrack(item.id, queue);
                         setQueueOpen(false);
                       }}
-                      style={[
-                        styles.queueRow,
-                        active && styles.queueRowActive,
-                      ]}
+                      style={styles.queueRow}
                     >
                       <View style={styles.queueIndex}>
-                        {active ? (
-                          <Ionicons
-                            name="stats-chart"
-                            size={15}
-                            color={COLORS.accent}
-                          />
-                        ) : (
-                          <Text style={styles.queueIndexText}>
-                            {String(index + 1).padStart(2, "0")}
-                          </Text>
-                        )}
+                        <Text style={styles.queueIndexText}>
+                          {String(index + 1).padStart(2, "0")}
+                        </Text>
                       </View>
 
                       <Image
                         source={{ uri: item.artwork }}
                         style={styles.queueThumb}
+                        resizeMode="cover"
                       />
 
                       <View style={styles.queueItemMeta}>
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.queueItemTitle,
-                            active && { color: COLORS.accent },
-                          ]}
-                        >
+                        <Text numberOfLines={1} style={styles.queueItemTitle}>
                           {item.title}
                         </Text>
 
-                        <Text
-                          numberOfLines={1}
-                          style={styles.queueItemArtist}
-                        >
+                        <Text numberOfLines={1} style={styles.queueItemArtist}>
                           {item.artist}
                         </Text>
                       </View>
@@ -546,7 +580,7 @@ export default function NowPlayingScreen() {
                 })
               )}
             </ScrollView>
-          </GlassCard>
+          </View>
         </View>
       </Modal>
     </GlassBackground>
@@ -616,14 +650,18 @@ const styles = StyleSheet.create({
     position: "absolute",
   },
 
+  // ARTWORK IS NOW INDEPENDENT OF GLASSCARD
   artCard: {
     borderRadius: 25,
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.13)",
+    borderColor: "rgba(255,255,255,0.16)",
+    backgroundColor: "#241516",
+    position: "relative",
   },
 
   artwork: {
+    ...StyleSheet.absoluteFill,
     width: "100%",
     height: "100%",
     borderRadius: 24,
@@ -631,6 +669,23 @@ const styles = StyleSheet.create({
 
   artworkShade: {
     ...StyleSheet.absoluteFill,
+    borderRadius: 24,
+  },
+
+  artworkFallback: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 25,
+    backgroundColor: "#211517",
+    gap: 14,
+  },
+
+  artworkFallbackTitle: {
+    color: COLORS.text,
+    fontSize: 15,
+    fontWeight: "800",
+    textAlign: "center",
   },
 
   metaBlock: {
@@ -787,13 +842,14 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
 
+  // UP NEXT BAR
   queueTrigger: {
-    minHeight: 48,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 15,
-    borderRadius: 15,
+    paddingHorizontal: 17,
+    borderRadius: 16,
     backgroundColor: COLORS.glassFill,
     borderWidth: 1,
     borderColor: COLORS.glassBorder,
@@ -804,6 +860,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
+  },
+
+  queueTriggerRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
   },
 
   queueLabel: {
@@ -819,118 +881,145 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
 
+  // QUEUE MODAL
   queueBackdrop: {
     flex: 1,
     justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,0.68)",
+    backgroundColor: "rgba(0,0,0,0.72)",
+    paddingHorizontal: 12,
+    paddingTop: 40,
   },
 
   queueSheet: {
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
-    borderTopLeftRadius: 27,
-    borderTopRightRadius: 27,
-    padding: 21,
-    paddingBottom: 22,
-    maxHeight: "82%",
+    width: "100%",
+    alignSelf: "center",
+    borderTopLeftRadius: 29,
+    borderTopRightRadius: 29,
+    borderBottomLeftRadius: 10,
+    borderBottomRightRadius: 10,
+    paddingHorizontal: 23,
+    paddingTop: 12,
+    backgroundColor: "#191617",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.10)",
+    borderColor: "rgba(255,255,255,0.13)",
+    overflow: "hidden",
   },
 
   sheetHandle: {
-    width: 39,
-    height: 4,
+    width: 43,
+    height: 5,
     borderRadius: 5,
-    backgroundColor: "rgba(255,255,255,0.22)",
+    backgroundColor: "rgba(255,255,255,0.24)",
     alignSelf: "center",
-    marginBottom: 22,
+    marginBottom: 25,
   },
 
   queueHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 18,
+    marginBottom: 22,
+    paddingHorizontal: 3,
+  },
+
+  queueHeaderText: {
+    flex: 1,
   },
 
   queueEyebrow: {
     color: COLORS.accent,
-    fontSize: 8,
+    fontSize: 9,
     fontWeight: "900",
-    letterSpacing: 1.6,
+    letterSpacing: 1.8,
   },
 
   queueTitle: {
     color: COLORS.text,
-    fontSize: 23,
+    fontSize: 27,
     fontWeight: "900",
-    marginTop: 4,
+    marginTop: 6,
+    letterSpacing: -0.6,
   },
 
   queueClose: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
+    width: 43,
+    height: 43,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: COLORS.glassFill,
     borderWidth: 1,
     borderColor: COLORS.glassBorder,
+    marginLeft: 14,
   },
 
   nowPlayingQueue: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 17,
-    backgroundColor: "rgba(220,0,0,0.09)",
+    gap: 13,
+    padding: 14,
+    minHeight: 94,
+    borderRadius: 19,
+    backgroundColor: "rgba(220,0,0,0.10)",
     borderWidth: 1,
-    borderColor: "rgba(220,0,0,0.18)",
+    borderColor: "rgba(220,0,0,0.22)",
   },
 
   queueCurrentArtwork: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
+    width: 66,
+    height: 66,
+    borderRadius: 14,
+    backgroundColor: "#302324",
+  },
+
+  queueArtworkFallback: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  nowPlayingMeta: {
+    flex: 1,
+    minWidth: 0,
   },
 
   nowPlayingEyebrow: {
     color: COLORS.accent,
-    fontSize: 8,
+    fontSize: 9,
     fontWeight: "900",
-    letterSpacing: 1,
+    letterSpacing: 1.2,
   },
 
   nowPlayingTitle: {
     color: COLORS.text,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: "800",
-    marginTop: 4,
+    marginTop: 6,
   },
 
   nowPlayingArtist: {
     color: COLORS.textSecondary,
-    fontSize: 10,
-    marginTop: 3,
+    fontSize: 11,
+    marginTop: 4,
   },
 
   queueDivider: {
     height: 1,
-    backgroundColor: "rgba(255,255,255,0.07)",
-    marginVertical: 20,
+    backgroundColor: "rgba(255,255,255,0.09)",
+    marginTop: 23,
+    marginBottom: 21,
   },
 
   upNextHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 10,
+    marginBottom: 15,
+    paddingHorizontal: 2,
   },
 
   upNextTitle: {
     color: COLORS.text,
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "800",
   },
 
@@ -938,29 +1027,34 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     fontSize: 9,
     fontWeight: "800",
-    letterSpacing: 1,
+    letterSpacing: 1.2,
   },
 
   queueScroll: {
     flexGrow: 0,
-    maxHeight: 390,
+    flexShrink: 1,
+    minHeight: 100,
+  },
+
+  queueScrollContent: {
+    paddingBottom: 12,
+  },
+
+  emptyScrollContent: {
+    flexGrow: 1,
   },
 
   queueRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 10,
-    gap: 11,
+    paddingVertical: 11,
+    paddingHorizontal: 3,
+    gap: 12,
     borderRadius: 13,
   },
 
-  queueRowActive: {
-    backgroundColor: "rgba(220,0,0,0.07)",
-    paddingHorizontal: 7,
-  },
-
   queueIndex: {
-    width: 20,
+    width: 22,
     alignItems: "center",
   },
 
@@ -971,24 +1065,26 @@ const styles = StyleSheet.create({
   },
 
   queueThumb: {
-    width: 45,
-    height: 45,
-    borderRadius: 11,
+    width: 49,
+    height: 49,
+    borderRadius: 12,
+    backgroundColor: "#302324",
   },
 
   queueItemMeta: {
     flex: 1,
+    minWidth: 0,
   },
 
   queueItemTitle: {
     color: COLORS.text,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "700",
   },
 
   queueItemArtist: {
     color: COLORS.textSecondary,
-    fontSize: 10,
+    fontSize: 11,
     marginTop: 4,
   },
 
@@ -998,24 +1094,42 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
 
+  // EMPTY QUEUE
   emptyQueue: {
+    flex: 1,
     alignItems: "center",
-    paddingVertical: 35,
-    gap: 10,
+    justifyContent: "center",
+    paddingHorizontal: 15,
+    paddingVertical: 38,
+    gap: 11,
+  },
+
+  emptyQueueIcon: {
+    width: 68,
+    height: 68,
+    borderRadius: 22,
+    backgroundColor: "rgba(220,0,0,0.07)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
   },
 
   emptyQueueTitle: {
     color: COLORS.text,
-    fontSize: 14,
+    fontSize: 17,
     fontWeight: "800",
+    marginTop: 2,
   },
 
   emptyQueueDescription: {
     color: COLORS.textMuted,
-    fontSize: 11,
+    fontSize: 12,
     textAlign: "center",
+    lineHeight: 19,
+    maxWidth: 260,
   },
 
+  // EMPTY PLAYER
   emptyContainer: {
     flex: 1,
     paddingHorizontal: 24,

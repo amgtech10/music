@@ -14,14 +14,17 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 
 import { GlassBackground } from "@/components/GlassBackground";
-import { GlassCard } from "@/components/GlassCard";
 import { TrackRow } from "@/components/TrackRow";
 import { COLORS } from "@/constants/theme";
-import { formatPlays } from "@/data/tracks";
 import { useMusicStore } from "@/store/useMusicStore";
-import type { DiscoverTab, Track } from "@/types/music";
+import type { DiscoverTab, Track, YouTubeTrack } from "@/types/music";
+import {
+  searchYouTubeMusic,
+  type YouTubeItem,
+} from "@/services/youtube";
 
 const TABS: DiscoverTab[] = ["Overview", "Songs", "Albums", "Artists"];
 
@@ -33,6 +36,7 @@ const FEATURED_GRADIENT = [
 
 export default function DiscoverScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   const {
     tracks,
@@ -41,6 +45,7 @@ export default function DiscoverScreen() {
     searchQuery,
     setSearchQuery,
     playTrack,
+    playYouTubeTrack,
     favorites,
     downloads,
     playlists,
@@ -49,22 +54,27 @@ export default function DiscoverScreen() {
     addTrackToPlaylist,
   } = useMusicStore();
 
-  const [activeTab, setActiveTab] = useState<DiscoverTab>("Overview");
-  const [selectedTrack, setSelectedTrack] = useState<Track | null>(null);
+  const [activeTab, setActiveTab] =
+    useState<DiscoverTab>("Overview");
+
+  const [selectedTrack, setSelectedTrack] =
+    useState<Track | null>(null);
+
   const [menuVisible, setMenuVisible] = useState(false);
   const [playlistVisible, setPlaylistVisible] = useState(false);
+
+  const [youtubeResults, setYoutubeResults] =
+    useState<YouTubeItem[]>([]);
+
+  const [youtubeLoading, setYoutubeLoading] = useState(false);
+  const [youtubeError, setYoutubeError] = useState<string | null>(null);
 
   const filteredTracks = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    return tracks.filter((track: Track) => {
-      return (
-        !query ||
-        track.title.toLowerCase().includes(query) ||
-        track.artist.toLowerCase().includes(query) ||
-        track.album.toLowerCase().includes(query)
-      );
-    });
+    if (query) return [];
+
+    return tracks;
   }, [tracks, searchQuery]);
 
   const popularTracks = useMemo(
@@ -85,7 +95,10 @@ export default function DiscoverScreen() {
 
     filteredTracks.forEach((track) => {
       const key = `${track.album}-${track.artist}`;
-      if (!map.has(key)) map.set(key, track);
+
+      if (!map.has(key)) {
+        map.set(key, track);
+      }
     });
 
     return Array.from(map.values());
@@ -138,30 +151,91 @@ export default function DiscoverScreen() {
 
   const handleFavorite = () => {
     if (!selectedTrack) return;
+
     toggleFavorite(selectedTrack.id);
     closeMenus();
   };
 
   const handleDownload = () => {
     if (!selectedTrack) return;
+
     toggleDownload(selectedTrack.id);
     closeMenus();
   };
 
   const handlePlaylistAdd = (playlistId: string) => {
     if (!selectedTrack) return;
+
     addTrackToPlaylist(playlistId, selectedTrack.id);
     closeMenus();
   };
 
+  // Search YouTube
+  const handleYouTubeSearch = async () => {
+    const query = searchQuery.trim();
+
+    if (!query) {
+      setYoutubeResults([]);
+      setYoutubeError(null);
+      return;
+    }
+
+    try {
+      setYoutubeLoading(true);
+      setYoutubeError(null);
+
+      const results = await searchYouTubeMusic(query);
+
+      setYoutubeResults(results);
+
+      if (results.length === 0) {
+        setYoutubeError(
+          "No YouTube results found. Try another search."
+        );
+      }
+    } catch (error) {
+      console.error("YouTube search error:", error);
+
+      setYoutubeError(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while searching."
+      );
+
+      setYoutubeResults([]);
+    } finally {
+      setYoutubeLoading(false);
+    }
+  };
+
+  // Select a YouTube result and open Now Playing
+  const handleYouTubeSelect = (item: YouTubeItem) => {
+    const selectedTrack: YouTubeTrack = {
+      videoId: item.videoId,
+      title: item.title,
+      channelTitle: item.channelTitle,
+      thumbnail: item.thumbnail,
+    };
+
+    playYouTubeTrack(selectedTrack);
+
+    router.push("/now-playing");
+  };
+
+  // Local music playback remains unchanged
   const play = (track: Track) => {
     playTrack(track.id);
   };
+
   if (!hydrated) {
     return (
       <GlassBackground>
         <View style={styles.loading}>
-          <ActivityIndicator size="large" color={COLORS.accent} />
+          <ActivityIndicator
+            size="large"
+            color={COLORS.accent}
+          />
+
           <Text style={styles.loadingText}>
             Preparing your music...
           </Text>
@@ -172,16 +246,27 @@ export default function DiscoverScreen() {
 
   return (
     <GlassBackground>
-      <View style={[styles.container, { paddingTop: insets.top + 12 }]}>
+      <View
+        style={[
+          styles.container,
+          { paddingTop: insets.top + 12 },
+        ]}
+      >
         <ScrollView
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
         >
           {/* HEADER */}
           <View style={styles.header}>
             <View>
-              <Text style={styles.eyebrow}>YOUR SOUNDTRACK</Text>
-              <Text style={styles.headerTitle}>Discover</Text>
+              <Text style={styles.eyebrow}>
+                YOUR SOUNDTRACK
+              </Text>
+
+              <Text style={styles.headerTitle}>
+                Discover
+              </Text>
             </View>
 
             <View style={styles.profileButton}>
@@ -203,23 +288,110 @@ export default function DiscoverScreen() {
 
             <TextInput
               value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Songs, artists, albums..."
+              onChangeText={(value) => {
+                setSearchQuery(value);
+                setYoutubeResults([]);
+                setYoutubeError(null);
+              }}
+              onSubmitEditing={handleYouTubeSearch}
+              placeholder="Search millions of songs, artists..."
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               returnKeyType="search"
             />
 
-            {searchQuery.length > 0 && (
-              <Pressable onPress={() => setSearchQuery("")}>
+            {youtubeLoading ? (
+              <ActivityIndicator
+                size="small"
+                color={COLORS.accent}
+              />
+            ) : searchQuery.trim().length > 0 ? (
+              <Pressable
+                onPress={handleYouTubeSearch}
+                hitSlop={10}
+              >
                 <Ionicons
-                  name="close-circle"
-                  size={19}
-                  color={COLORS.textMuted}
+                  name="arrow-forward-circle"
+                  size={26}
+                  color={COLORS.accent}
                 />
               </Pressable>
-            )}
+            ) : null}
           </View>
+
+          {/* YOUTUBE RESULTS */}
+          {searchQuery.trim().length > 0 && (
+            <View style={styles.youtubeSection}>
+              <SectionHeader
+                title="YouTube results"
+                subtitle="DISCOVER MUSIC FROM YOUTUBE"
+              />
+
+              {youtubeLoading ? (
+                <View style={styles.youtubeLoading}>
+                  <ActivityIndicator
+                    size="large"
+                    color={COLORS.accent}
+                  />
+
+                  <Text style={styles.youtubeLoadingText}>
+                    Searching YouTube...
+                  </Text>
+                </View>
+              ) : youtubeError ? (
+                <View style={styles.emptyState}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={35}
+                    color={COLORS.textMuted}
+                  />
+
+                  <Text style={styles.emptyDescription}>
+                    {youtubeError}
+                  </Text>
+                </View>
+              ) : youtubeResults.length > 0 ? (
+                youtubeResults.map((item) => (
+                  <Pressable
+                    key={item.videoId}
+                    onPress={() => handleYouTubeSelect(item)}
+                    style={styles.youtubeResult}
+                  >
+                    <Image
+                      source={{ uri: item.thumbnail }}
+                      style={styles.youtubeThumbnail}
+                    />
+
+                    <View style={styles.youtubeInfo}>
+                      <Text
+                        numberOfLines={2}
+                        style={styles.youtubeTitle}
+                      >
+                        {item.title}
+                      </Text>
+
+                      <Text
+                        numberOfLines={1}
+                        style={styles.youtubeChannel}
+                      >
+                        {item.channelTitle}
+                      </Text>
+                    </View>
+
+                    <Ionicons
+                      name="play-circle"
+                      size={29}
+                      color={COLORS.accent}
+                    />
+                  </Pressable>
+                ))
+              ) : (
+                <Text style={styles.youtubeHint}>
+                  Search for a song or artist and press enter.
+                </Text>
+              )}
+            </View>
+          )}
 
           {/* TABS */}
           <ScrollView
@@ -245,7 +417,9 @@ export default function DiscoverScreen() {
                     {tab}
                   </Text>
 
-                  {active && <View style={styles.tabIndicator} />}
+                  {active && (
+                    <View style={styles.tabIndicator} />
+                  )}
                 </Pressable>
               );
             })}
@@ -285,6 +459,7 @@ export default function DiscoverScreen() {
                 <View style={styles.featuredContent}>
                   <View style={styles.featuredBadge}>
                     <View style={styles.liveDot} />
+
                     <Text style={styles.featuredBadgeText}>
                       EDITOR'S PICK
                     </Text>
@@ -303,6 +478,7 @@ export default function DiscoverScreen() {
                     <Text style={styles.featuredButtonText}>
                       Explore now
                     </Text>
+
                     <Ionicons
                       name="arrow-forward"
                       size={15}
@@ -352,15 +528,25 @@ export default function DiscoverScreen() {
                             size={11}
                             color="#FFFFFF"
                           />
-                          <Text style={styles.trendingText}>HOT</Text>
+
+                          <Text style={styles.trendingText}>
+                            HOT
+                          </Text>
                         </View>
                       )}
                     </View>
 
-                    <Text numberOfLines={1} style={styles.cardTitle}>
+                    <Text
+                      numberOfLines={1}
+                      style={styles.cardTitle}
+                    >
                       {track.title}
                     </Text>
-                    <Text numberOfLines={1} style={styles.cardSubtitle}>
+
+                    <Text
+                      numberOfLines={1}
+                      style={styles.cardSubtitle}
+                    >
                       {track.artist}
                     </Text>
                   </Pressable>
@@ -414,10 +600,17 @@ export default function DiscoverScreen() {
                     />
 
                     <View style={styles.radioContent}>
-                      <Text style={styles.radioEyebrow}>RADIO</Text>
-                      <Text style={styles.radioArtist} numberOfLines={1}>
+                      <Text style={styles.radioEyebrow}>
+                        RADIO
+                      </Text>
+
+                      <Text
+                        style={styles.radioArtist}
+                        numberOfLines={1}
+                      >
                         {name}
                       </Text>
+
                       <Text style={styles.radioCaption}>
                         Inspired by this artist
                       </Text>
@@ -472,11 +665,16 @@ export default function DiscoverScreen() {
                       )}
                     </View>
 
-                    <Text numberOfLines={1} style={styles.artistName}>
+                    <Text
+                      numberOfLines={1}
+                      style={styles.artistName}
+                    >
                       {name}
                     </Text>
 
-                    <Text style={styles.artistCaption}>Artist</Text>
+                    <Text style={styles.artistCaption}>
+                      Artist
+                    </Text>
                   </Pressable>
                 ))}
               </ScrollView>
@@ -501,11 +699,17 @@ export default function DiscoverScreen() {
                       style={styles.albumArtwork}
                     />
 
-                    <Text numberOfLines={1} style={styles.albumTitle}>
+                    <Text
+                      numberOfLines={1}
+                      style={styles.albumTitle}
+                    >
                       {track.album || "Unknown Album"}
                     </Text>
 
-                    <Text numberOfLines={1} style={styles.albumArtist}>
+                    <Text
+                      numberOfLines={1}
+                      style={styles.albumArtist}
+                    >
                       {track.artist}
                     </Text>
                   </Pressable>
@@ -554,11 +758,17 @@ export default function DiscoverScreen() {
                       style={styles.albumArtwork}
                     />
 
-                    <Text numberOfLines={1} style={styles.albumTitle}>
+                    <Text
+                      numberOfLines={1}
+                      style={styles.albumTitle}
+                    >
                       {track.album || "Unknown Album"}
                     </Text>
 
-                    <Text numberOfLines={1} style={styles.albumArtist}>
+                    <Text
+                      numberOfLines={1}
+                      style={styles.albumArtist}
+                    >
                       {track.artist}
                     </Text>
                   </Pressable>
@@ -587,7 +797,10 @@ export default function DiscoverScreen() {
                   />
 
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.artistListName}>{name}</Text>
+                    <Text style={styles.artistListName}>
+                      {name}
+                    </Text>
+
                     <Text style={styles.artistListCaption}>
                       Artist · Explore tracks
                     </Text>
@@ -603,19 +816,24 @@ export default function DiscoverScreen() {
             </>
           )}
 
-          {filteredTracks.length === 0 && (
-            <View style={styles.emptyState}>
-              <Ionicons
-                name="musical-notes-outline"
-                size={38}
-                color={COLORS.textMuted}
-              />
-              <Text style={styles.emptyTitle}>Nothing found</Text>
-              <Text style={styles.emptyDescription}>
-                Try another search.
-              </Text>
-            </View>
-          )}
+          {!searchQuery.trim() &&
+            filteredTracks.length === 0 && (
+              <View style={styles.emptyState}>
+                <Ionicons
+                  name="musical-notes-outline"
+                  size={38}
+                  color={COLORS.textMuted}
+                />
+
+                <Text style={styles.emptyTitle}>
+                  Nothing found
+                </Text>
+
+                <Text style={styles.emptyDescription}>
+                  Try another search.
+                </Text>
+              </View>
+            )}
         </ScrollView>
 
         {/* TRACK OPTIONS */}
@@ -635,7 +853,9 @@ export default function DiscoverScreen() {
             >
               <View style={styles.sheetHandle} />
 
-              <Text style={styles.menuHeading}>Track options</Text>
+              <Text style={styles.menuHeading}>
+                Track options
+              </Text>
 
               {selectedTrack && (
                 <View style={styles.selectedTrack}>
@@ -648,6 +868,7 @@ export default function DiscoverScreen() {
                     <Text style={styles.selectedTitle}>
                       {selectedTrack.title}
                     </Text>
+
                     <Text style={styles.selectedArtist}>
                       {selectedTrack.artist}
                     </Text>
@@ -696,7 +917,9 @@ export default function DiscoverScreen() {
                 style={styles.cancelButton}
                 onPress={closeMenus}
               >
-                <Text style={styles.cancelText}>Cancel</Text>
+                <Text style={styles.cancelText}>
+                  Cancel
+                </Text>
               </Pressable>
             </Pressable>
           </Pressable>
@@ -742,7 +965,9 @@ export default function DiscoverScreen() {
                 style={styles.cancelButton}
                 onPress={closeMenus}
               >
-                <Text style={styles.cancelText}>Cancel</Text>
+                <Text style={styles.cancelText}>
+                  Cancel
+                </Text>
               </Pressable>
             </Pressable>
           </Pressable>
@@ -766,15 +991,26 @@ function SectionHeader({
   return (
     <View style={styles.sectionHeader}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.sectionTitle}>{title}</Text>
+        <Text style={styles.sectionTitle}>
+          {title}
+        </Text>
+
         {subtitle ? (
-          <Text style={styles.sectionSubtitle}>{subtitle}</Text>
+          <Text style={styles.sectionSubtitle}>
+            {subtitle}
+          </Text>
         ) : null}
       </View>
 
       {action && onPress && (
-        <Pressable onPress={onPress} style={styles.seeAll}>
-          <Text style={styles.seeAllText}>{action}</Text>
+        <Pressable
+          onPress={onPress}
+          style={styles.seeAll}
+        >
+          <Text style={styles.seeAllText}>
+            {action}
+          </Text>
+
           <Ionicons
             name="chevron-forward"
             size={14}
@@ -796,9 +1032,20 @@ function MenuAction({
   onPress: () => void;
 }) {
   return (
-    <Pressable style={styles.menuAction} onPress={onPress}>
-      <Ionicons name={icon} size={21} color={COLORS.text} />
-      <Text style={styles.menuActionText}>{label}</Text>
+    <Pressable
+      style={styles.menuAction}
+      onPress={onPress}
+    >
+      <Ionicons
+        name={icon}
+        size={21}
+        color={COLORS.text}
+      />
+
+      <Text style={styles.menuActionText}>
+        {label}
+      </Text>
+
       <Ionicons
         name="chevron-forward"
         size={16}
@@ -870,6 +1117,50 @@ const styles = StyleSheet.create({
     flex: 1,
     color: COLORS.text,
     fontSize: 13,
+  },
+  youtubeSection: {
+    marginTop: 5,
+  },
+  youtubeLoading: {
+    paddingVertical: 35,
+    alignItems: "center",
+  },
+  youtubeLoadingText: {
+    color: COLORS.textMuted,
+    marginTop: 12,
+    fontSize: 12,
+  },
+  youtubeHint: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    paddingVertical: 16,
+  },
+  youtubeResult: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(255,255,255,0.06)",
+  },
+  youtubeThumbnail: {
+    width: 105,
+    height: 65,
+    borderRadius: 10,
+    backgroundColor: "#252525",
+  },
+  youtubeInfo: {
+    flex: 1,
+  },
+  youtubeTitle: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  youtubeChannel: {
+    color: COLORS.textMuted,
+    fontSize: 10,
+    marginTop: 5,
   },
   tabList: {
     gap: 27,

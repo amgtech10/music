@@ -21,3 +21,13 @@ export interface Playlist {
 
 export type RepeatMode = "off" | "all" | "one";
 export type DiscoverTab = "Overview" | "Songs" | "Albums" | "Artists";
+
+
+export type PlaybackSource = "local" | "youtube";
+
+export interface YouTubeTrack {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+  thumbnail: string;
+}

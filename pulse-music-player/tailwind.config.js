@@ -8,7 +8,7 @@ module.exports = {
       colors: {
         bg: "#1d1f23",
         ink: "#bec2c8",
-        accent: "#dc0000",
+        accent: "#1579e6",
       },
       borderRadius: {
         glass: "24px",

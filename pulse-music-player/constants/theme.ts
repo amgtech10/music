@@ -5,7 +5,7 @@ export const COLORS = {
   textMuted: "rgba(190, 194, 200, 0.42)",
   icon: "#bec2c8",
   iconMuted: "rgba(190, 194, 200, 0.50)",
-  accent: "#dc0000",
+  accent: "#1579e6",
   accentGlowStrong: "rgba(220, 0, 0, 0.38)",
   accentGlowMedium: "rgba(220, 0, 0, 0.22)",
   accentGlowSoft: "rgba(220, 0, 0, 0.12)",

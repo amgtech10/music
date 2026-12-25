@@ -9,51 +9,70 @@ import { COLORS } from "@/constants/theme";
 import { useMusicStore } from "@/store/useMusicStore";
 
 function AudioEngine() {
-  const tracks = useMusicStore((s) => s.tracks);
-  const currentTrackId = useMusicStore((s) => s.currentTrackId);
-  const isPlaying = useMusicStore((s) => s.isPlaying);
-  const setProgress = useMusicStore((s) => s.setProgress);
-  const skipNext = useMusicStore((s) => s.skipNext);
-
-  const track = tracks.find((t) => t.id === currentTrackId) ?? tracks[0];
-  const player = useAudioPlayer(track?.audioUrl ?? "");
+  const track = useMusicStore((state) =>
+    state.tracks.find((item) => item.id === state.currentTrackId) ?? null,
+  );
+  const isPlaying = useMusicStore((state) => state.isPlaying);
+  const playbackSource = useMusicStore((state) => state.playbackSource);
+  const setProgress = useMusicStore((state) => state.setProgress);
+  const skipNext = useMusicStore((state) => state.skipNext);
+  const player = useAudioPlayer(track?.audioUrl);
   const status = useAudioPlayerStatus(player);
   const lastLoadedId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!track) return;
+    if (playbackSource !== "local" || !track) return;
+
     if (lastLoadedId.current !== track.id) {
       lastLoadedId.current = track.id;
+
       try {
         player.replace(track.audioUrl);
-        if (isPlaying) player.play();
+
+        if (isPlaying) {
+          player.play();
+        }
       } catch {
-        // Fallback for web/sandboxed audio errors
+        // Handle restricted audio environments.
       }
     }
-  }, [track?.id, player]);
+  }, [track?.id, track?.audioUrl, playbackSource, player]);
 
   useEffect(() => {
+    if (playbackSource !== "local") {
+      try {
+        player.pause();
+      } catch {}
+
+      return;
+    }
+
     try {
       if (isPlaying) {
         player.play();
       } else {
         player.pause();
       }
-    } catch {
-      // Ignore audio errors in restricted environments
-    }
-  }, [isPlaying, player]);
+    } catch {}
+  }, [isPlaying, playbackSource, player]);
 
   useEffect(() => {
-    if (!status) return;
+    if (playbackSource !== "local" || !status) return;
+
     const pos = status.currentTime ?? 0;
     const dur = status.duration ?? track?.durationSec ?? 0;
+
     setProgress(pos, dur);
+
     if (status.didJustFinish) {
       skipNext();
     }
-  }, [status?.currentTime, status?.duration, status?.didJustFinish]);
+  }, [
+    playbackSource,
+    status?.currentTime,
+    status?.duration,
+    status?.didJustFinish,
+  ]);
 
   return null;
 }
